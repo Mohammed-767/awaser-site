@@ -11,7 +11,7 @@ import{getAuth,onAuthStateChanged,signInWithEmailAndPassword}from"https://www.gs
 /* Local test copy only: data stays in this browser. */
 const TEST=!!window.AWASER_TEST;
 
-const P={absent:25,excused:15,maghrib:5,isha:10,left:15,hosp:5,idaa:5,streak:10,carry:15};
+const P={absent:25,excused:15,maghrib:5,isha:10,left:15,hosp:5,idaa:5,streak:10,clean:10,carry:15};
 const app=getApp(),db=getFirestore(app),au=getAuth(app);
 const PUB=doc(db,"discipline","public");
 
@@ -55,14 +55,16 @@ function recLines(r){
 function compute(cid){
   const c=cycle(cid),outs=outingsOf(cid),ms=memberList(),ended=cid!==meta().current;
   const rows=ms.map(m=>{
-    const hist=[];let streak=0,sum=0,last=null;
+    const hist=[];let streak=0,good=0,sum=0,last=null;
     const bonus=(c.bonus&&c.bonus[m.id])||0;
     for(const o of outs){
       const r=o.rec&&o.rec[m.id];
-      if(!r){streak=0;continue}
+      if(!r){streak=good=0;continue}
       last=r.st;
       const L=recLines(r);
       if(L.some(x=>x.p<0)){streak++;if(streak===3){L.push({t:"تكرار المخالفات 3 أسابيع متتالية",p:-P.streak});streak=0}}else streak=0;
+      /* Clean = attended with no deduction ("x" is the public form of a non-excused record). */
+      if((r.st==="present"||r.st==="x")&&!L.some(x=>x.p<0)){good++;if(good===3){L.push({t:"3 طلعات متتالية بدون مخالفة",p:P.clean});good=0}}else good=0;
       L.forEach(x=>sum+=x.p);
       if(L.length)hist.push({date:o.date,L});
     }
@@ -344,11 +346,12 @@ function vMem(){
   return h;
 }
 function vRules(){
-  const R=[["الغياب عن الطلعة دون عذر",-25],["الغياب عن الطلعة بعذر",-15],["غائب بعذر دائم (بدون خصم)",0],["التأخر عن الحضور بعد صلاة المغرب",-5],["التأخر عن الحضور بعد العشاء",-10],["الانقطاع عن الطلعة بعد الحضور",-15],["التأخر في الضيافة",-5],["التقصير في متطلبات البرنامج الإثرائي","يُحدد"],["تقديم برنامج «إضاءة»",5]];
+  const R=[["الغياب عن الطلعة دون عذر",-25],["الغياب عن الطلعة بعذر",-15],["غائب بعذر دائم (بدون خصم)",0],["التأخر عن الحضور بعد صلاة المغرب",-5],["التأخر عن الحضور بعد العشاء",-10],["الانقطاع عن الطلعة بعد الحضور",-15],["التأخر في الضيافة",-5],["التقصير في متطلبات البرنامج الإثرائي","يُحدد"],["تقديم برنامج «إضاءة»",5],["حضور 3 طلعات متتالية بدون مخالفة",10]];
   return`<div class="card"><h3>بنود الخصم والإضافة</h3><dl class="rules">${R.map(([t,p])=>`<dt>${t}</dt><dd class="${typeof p==="number"?(p<0?"minus":p>0?"plus":""):""}">${typeof p==="number"?sgn(p):p}</dd>`).join("")}</dl></div>
   <div class="card"><h3>ضوابط التطبيق</h3><ol class="terms">
   <li>تُحتسب نهاية الطلعة اعتبارًا من وقت تقديم وجبة العشاء.</li>
   <li>تكرار المخالفات ثلاثة أسابيع متتالية (نفس المخالفة أو مختلفة) يضيف خصم 10 نقاط. <span class="muted">الموقع يحسبها تلقائياً: كل 3 طلعات متتالية فيها مخالفة للعضو = −10، ثم يبدأ العدّ من جديد.</span></li>
+  <li>حضور ثلاث طلعات متتالية بدون أي مخالفة يضيف 10 نقاط. <span class="muted">تُحسب تلقائياً، ثم يبدأ العدّ من جديد. أي مخالفة أو غياب، حتى بعذر، يرجّع العدّ لصفر.</span></li>
   <li>الرصيد الأساسي 100 نقطة، ويُستبعد العضو عند وصول رصيده إلى صفر.</li>
   <li>صاحبا المركزين الأخيرين يُكلّفان بمهام، وصاحبا المركزين الأول والثاني يحصلان على 15 نقطة في الدورة التالية. <span class="muted">تتطبق لما ينهي مسؤول الانضباط الدورة (كل كم شهر)، مو كل أسبوع.</span></li>
   <li>يُحتسب الانقطاع بعد ساعة وعشر دقائق من وقت الخروج.</li>
