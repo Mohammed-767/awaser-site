@@ -18,7 +18,7 @@ const PUB=doc(db,"discipline","public");
 let el=null,user=null,admin=false,full=false;
 let S={members:{},outings:{},meta:null};   /* full records (manager only) */
 let PD=null;                                /* public summary */
-let tab="rank",viewCycle=null,open=null,q="",rq="",draft=null,confirmKey=null,exp=new Set(),sel={t:new Set(),b:new Set()},carryOn=true,saved=null,renamed=null,unsub=[];
+let tab="rank",viewCycle=null,open=null,q="",rq="",draft=null,confirmKey=null,exp=new Set(),sel={t:new Set(),b:new Set()},carryOn=true,saved=null,renamed=null,unsub=[],bcText="";
 
 const $=s=>el.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -149,19 +149,21 @@ async function act(fn,ok,fail){try{await fn();if(ok)toast(ok);return true}catch(
    "the ranking changed" to subscribed members. The GitHub token stays on this device. */
 const GH={r:"awaser-dsc-gh-repo",t:"awaser-dsc-gh-tok"};
 const ghGet=k=>{try{return localStorage.getItem(k)||""}catch(e){return""}};
-async function notify(date){
+async function notify(date){return dispatch({mode:"ranking",date:date||""})}
+async function dispatch(inputs){
   const repo=ghGet(GH.r),tok=ghGet(GH.t);
   if(!repo||!tok)return"off";
   if(TEST)return"test";
   try{
     const res=await fetch("https://api.github.com/repos/"+repo+"/actions/workflows/reminders.yml/dispatches",{method:"POST",
       headers:{"Accept":"application/vnd.github+json","Authorization":"Bearer "+tok,"X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"},
-      body:JSON.stringify({ref:"main",inputs:{mode:"ranking",date:date||""}})});
+      body:JSON.stringify({ref:"main",inputs})});
     return res.status===204?"sent":"err"+res.status;
   }catch(e){return"errnet"}
 }
 const NOTE={sent:"انرسل تنبيه للأعضاء إن الترتيب تحدّث.",test:"نسخة تجريبية: ما انرسل تنبيه.",off:"",errnet:"ما انرسل التنبيه: تعذر الاتصال بـ GitHub.",err401:"ما انرسل التنبيه: المفتاح غير صالح أو منتهي.",err403:"ما انرسل التنبيه: المفتاح ما له صلاحية Actions.",err404:"ما انرسل التنبيه: اسم المستودع غلط أو المفتاح ما يوصل له.",err422:"ما انرسل التنبيه: ملف التذكيرات ما يدعم تنبيه الترتيب للحين."};
 const noteOf=s=>s in NOTE?NOTE[s]:"ما انرسل التنبيه ("+s.replace("err","")+").";
+const bcNoteOf=s=>s==="sent"?"انرسل الإشعار لكل الأعضاء. يوصلهم خلال دقيقة تقريباً.":s==="err422"?"ما انرسل: ملف التذكيرات ما يدعم الإشعار الحر.":noteOf(s);
 
 /* ---------- views ---------- */
 function rowHtml(r,isCur){
@@ -349,6 +351,18 @@ function vMem(){
     <label class="d-lbl" for="d-gh-t">مفتاح GitHub</label><input id="d-gh-t" type="password" dir="ltr" autocomplete="off" placeholder="${hasTok?"محفوظ. اكتب مفتاح جديد لو تبي تغيّره":"github_pat_..."}">
     <div class="d-row"><button type="button" class="btn p" data-act="ghsave">حفظ</button><button type="button" class="btn" data-act="ghtest" ${repo&&hasTok?"":"disabled"}>أرسل تنبيه تجربة</button><button type="button" class="btn d-danger" data-act="ghclear" ${repo||hasTok?"":"disabled"}>مسح</button></div>
     <p class="muted" style="margin:8px 0 0">${repo&&hasTok?"التنبيه مفعّل على هذا الجهاز.":"التنبيه غير مفعّل على هذا الجهاز."}</p></div>`;
+  /* Free-text notice to every subscribed member (reminders workflow, mode=broadcast). */
+  const ready=!!(repo&&hasTok),msg=bcText.replace(/\s+/g," ").trim();
+  h+=`<div class="card"><h3>إشعار لكل الأعضاء</h3><p class="muted">يوصل كل عضو مفعّل التنبيهات، ويظهر في قائمة الإشعارات بالموقع. حتى 300 حرف.</p>`;
+  if(confirmKey==="bc"&&msg){
+    h+=`<div class="d-banner" role="status"><b>بيوصل هذا النص لكل الأعضاء:</b><br>${esc(msg)}</div>
+    <div class="d-row"><button type="button" class="btn p" data-act="bcgo">تأكيد: أرسل لكل الأعضاء</button><button type="button" class="btn" data-act="cancel">رجوع للتعديل</button></div>`;
+  }else{
+    h+=`<textarea id="d-bc" maxlength="300" aria-label="نص الإشعار" placeholder="اكتب نص الإشعار هنا…" ${ready?"":"disabled"}>${esc(bcText)}</textarea>
+    <div class="d-row d-spread"><span class="muted" id="d-bc-n">${bcText.length} من 300</span><button type="button" class="btn p" data-act="bcask" ${ready?"":"disabled"}>إرسال</button></div>
+    ${ready?"":'<p class="muted" style="margin:6px 0 0">احفظ مستودع التذكيرات والمفتاح في المربع اللي فوق أول.</p>'}`;
+  }
+  h+="</div>";
   return h;
 }
 function vRules(){
@@ -503,6 +517,10 @@ async function onClick(e){
       try{localStorage.setItem(GH.r,r);if(k)localStorage.setItem(GH.t,k)}catch(e){toast("ما قدرت أحفظ في هذا الجهاز");break}
       toast("انحفظ إعداد التنبيه في هذا الجهاز");render();break}
     case "ghclear":try{localStorage.removeItem(GH.r);localStorage.removeItem(GH.t)}catch(e){}toast("انمسح إعداد التنبيه من هذا الجهاز");render();break;
+    case "bcask":{if(!bcText.replace(/\s+/g," ").trim()){toast("اكتب نص الإشعار أول");$("#d-bc")?.focus();break}confirmKey="bc";render();break}
+    case "bcgo":{const m=bcText.replace(/\s+/g," ").trim();if(!m){confirmKey=null;render();break}
+      t.disabled=true;t.textContent="جاري الإرسال…";const s=await dispatch({mode:"broadcast",message:m});
+      toast(bcNoteOf(s));confirmKey=null;if(s==="sent"||s==="test")bcText="";render();break}
     case "ghtest":{const lab=t.textContent;t.disabled=true;t.textContent="جاري الإرسال…";const s=await notify("");toast(noteOf(s));t.disabled=false;t.textContent=lab;break}
     case "copy":copyText(report(viewCycle||meta().current),"انسخ الترتيب");break;
     case "pdf":{const lab=t.textContent;t.disabled=true;t.textContent="جاري التجهيز…";try{await savePdf()}catch(err){console.error(err);toast("ما قدرت أجهّز الملف")}finally{t.disabled=false;t.textContent=lab}break}
@@ -525,6 +543,7 @@ function onInput(e){
     const tot=recLines(draft.rec[m]).reduce((a,x)=>a+x.p,0),x=t.closest(".d-roll").querySelector(".d-total");x.textContent=sgn(tot);x.className="d-total "+(tot<0?"minus":tot>0?"plus":"");saveDraft()}
   if(t.id==="d-odate"&&draft){draft.date=t.value;saveDraft()}
   if(t.id==="d-q"){q=t.value;$("#d-board").innerHTML=board()}
+  if(t.id==="d-bc"){bcText=t.value;const n=$("#d-bc-n");if(n)n.textContent=t.value.length+" من 300"}
   if(t.id==="d-rq"){rq=t.value;const ms=memberList().filter(m=>match(m,rq));$("#d-rolls").innerHTML=ms.length?ms.map(recRow).join(""):`<p class="muted">ما فيه اسم يطابق «${esc(rq)}».</p>`}
 }
 async function onChange(e){
