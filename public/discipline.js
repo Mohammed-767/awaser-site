@@ -276,7 +276,9 @@ function prayerInfo(dateStr){const key=(meta().city&&CITIES[meta().city])?meta()
 function recRow(m){
   const r=draft.rec[m.id],tot=recLines(r).reduce((a,x)=>a+x.p,0),pres=r.st==="present",ex=extras(r),isOpen=exp.has(m.id);
   let h=`<div class="d-roll" data-m="${m.id}"><div class="d-roll-head"><span class="d-name">${esc(m.name)}</span><span class="d-total ${tot<0?"minus":tot>0?"plus":""}">${sgn(tot)}</span></div>
-    <div class="d-seg" role="group" aria-label="حضور ${esc(m.name)}">${[["present","حاضر"],["excused","بعذر"],["force","عذر قاهر"],["absent","بدون عذر"],["perm","عذر دائم"]].map(([v,l])=>`<button type="button" data-f="st" data-v="${v}" aria-pressed="${r.st===v}" class="${v==="excused"||v==="absent"?"neg":""}">${l}</button>`).join("")}</div>`;
+    <div class="d-seg" role="group" aria-label="حضور ${esc(m.name)}">${[["present","حاضر"],["excused","بعذر"],["absent","بدون عذر"],["perm","عذر دائم"]].map(([v,l])=>`<button type="button" data-f="st" data-v="${v}" aria-pressed="${r.st===v||(v==="excused"&&r.st==="force")}" class="${v==="absent"||(v==="excused"&&r.st!=="force")?"neg":""}">${l}</button>`).join("")}</div>`;
+  /* After "بعذر", choose whether the excuse is ordinary (−15) or force majeure (no deduction). */
+  if(r.st==="excused"||r.st==="force")h+=`<div class="d-seg" role="group" aria-label="نوع عذر ${esc(m.name)}">${[["excused","عذر عادي −15"],["force","عذر قاهر"]].map(([v,l])=>`<button type="button" data-f="st" data-v="${v}" aria-pressed="${r.st===v}" class="${v==="excused"?"neg":""}">${l}</button>`).join("")}</div>${r.st==="force"?'<p class="muted" style="margin:0">العذر القاهر: سفر، أو دوام، أو اختبار، وما شابهها. بدون خصم، وما يأثر على العدّ.</p>':""}`;
   if(pres){
     h+=`<div class="d-seg" role="group" aria-label="تأخر ${esc(m.name)}">${[["none","في الوقت"],["maghrib",LATE.maghrib],["isha",LATE.isha]].map(([v,l])=>`<button type="button" data-f="late" data-v="${v}" aria-pressed="${(r.late||"none")===v}" class="${v!=="none"?"neg":""}">${l}</button>`).join("")}</div>`;
     if(isOpen){
@@ -350,13 +352,13 @@ function vMem(){
   return h;
 }
 function vRules(){
-  const R=[["الغياب عن الطلعة دون عذر",-25],["الغياب عن الطلعة بعذر",-15],["غائب بعذر دائم (بدون خصم)",0],["عذر قاهر (بدون خصم)",0],["التأخر عن الحضور بعد صلاة المغرب",-5],["التأخر عن الحضور بعد العشاء",-10],["الانقطاع عن الطلعة بعد الحضور",-15],["التأخر في الضيافة",-5],["التقصير في متطلبات البرنامج الإثرائي","يُحدد"],["تقديم برنامج «إضاءة»",5],["حضور 3 طلعات متتالية بدون مخالفة",10]];
+  const R=[["الغياب عن الطلعة دون عذر",-25],["الغياب عن الطلعة بعذر",-15],["غائب بعذر دائم (بدون خصم)",0],["الغياب بعذر قاهر، مثل السفر أو الدوام أو الاختبار (بدون خصم)",0],["التأخر عن الحضور بعد صلاة المغرب",-5],["التأخر عن الحضور بعد العشاء",-10],["الانقطاع عن الطلعة بعد الحضور",-15],["التأخر في الضيافة",-5],["التقصير في متطلبات البرنامج الإثرائي","يُحدد"],["تقديم برنامج «إضاءة»",5],["حضور 3 طلعات متتالية بدون مخالفة",10]];
   return`<div class="card"><h3>بنود الخصم والإضافة</h3><dl class="rules">${R.map(([t,p])=>`<dt>${t}</dt><dd class="${typeof p==="number"?(p<0?"minus":p>0?"plus":""):""}">${typeof p==="number"?sgn(p):p}</dd>`).join("")}</dl></div>
   <div class="card"><h3>ضوابط التطبيق</h3><ol class="terms">
   <li>تُحتسب نهاية الطلعة اعتبارًا من وقت تقديم وجبة العشاء.</li>
   <li>تكرار المخالفات ثلاثة أسابيع متتالية (نفس المخالفة أو مختلفة) يضيف خصم 10 نقاط. <span class="muted">الموقع يحسبها تلقائياً: كل 3 طلعات متتالية فيها مخالفة للعضو = −10، ثم يبدأ العدّ من جديد.</span></li>
   <li>حضور ثلاث طلعات متتالية بدون أي مخالفة يضيف 10 نقاط. <span class="muted">تُحسب تلقائياً، ثم يبدأ العدّ من جديد. أي مخالفة أو غياب، حتى بعذر، يرجّع العدّ لصفر.</span></li>
-  <li>العذر القاهر ما عليه خصم، ولا يُحسب في تكرار المخالفات ولا في الطلعات المتتالية بدون مخالفة: كأن الطلعة ما صارت للعضو، فالعدّ يكمل من قبلها.</li>
+  <li>العذر القاهر مثل السفر أو الدوام أو الاختبار، وما عليه خصم، ولا يُحسب في تكرار المخالفات ولا في الطلعات المتتالية بدون مخالفة: كأن الطلعة ما صارت للعضو، فالعدّ يكمل من قبلها.</li>
   <li>الرصيد الأساسي 100 نقطة، ويُستبعد العضو عند وصول رصيده إلى صفر.</li>
   <li>صاحبا المركزين الأخيرين يُكلّفان بمهام، وصاحبا المركزين الأول والثاني يحصلان على 15 نقطة في الدورة التالية. <span class="muted">تتطبق لما ينهي مسؤول الانضباط الدورة (كل كم شهر)، مو كل أسبوع.</span></li>
   <li>يُحتسب الانقطاع بعد ساعة وعشر دقائق من وقت الخروج.</li>
