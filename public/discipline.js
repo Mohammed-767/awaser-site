@@ -18,7 +18,7 @@ const PUB=doc(db,"discipline","public");
 let el=null,user=null,admin=false,full=false;
 let S={members:{},outings:{},meta:null};   /* full records (manager only) */
 let PD=null;                                /* public summary */
-let tab="rank",viewCycle=null,open=null,q="",rq="",draft=null,confirmKey=null,exp=new Set(),sel={t:new Set(),b:new Set()},carryOn=true,saved=null,renamed=null,unsub=[],bcText="";
+let tab="rank",viewCycle=null,open=null,q="",rq="",draft=null,confirmKey=null,exp=new Set(),sel={t:new Set(),b:new Set()},carryOn=true,adj={title:"",pts:"",to:"all",sel:new Set()},saved=null,renamed=null,unsub=[],bcText="";
 
 const $=s=>el.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -53,6 +53,7 @@ function recLines(r){
   if(r.idaa)L.push({t:"تقديم برنامج «إضاءة»",p:P.idaa});
   return L;
 }
+function adjOf(cid){return(meta().adjust||[]).filter(a=>a&&a.cycle===cid&&Number.isFinite(+a.pts)).map(a=>({...a,pts:+a.pts}))}
 function compute(cid){
   const c=cycle(cid),outs=outingsOf(cid),ms=memberList(),ended=cid!==meta().current;
   const rows=ms.map(m=>{
@@ -72,6 +73,9 @@ function compute(cid){
       L.forEach(x=>sum+=x.p);
       if(L.length)hist.push({date:o.date,L});
     }
+    /* Extra points for an occasion (meta.adjust): they change the balance only, never the streak counts. */
+    for(const a of adjOf(cid))if(a.to==="all"||(Array.isArray(a.to)&&a.to.includes(m.id))){sum+=a.pts;hist.push({date:a.date,L:[{t:a.title,p:a.pts}]})}
+    hist.sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:0);
     return{...m,bonus,bal:100+bonus+sum,hist,perm:last==="perm"};
   }).sort((a,b)=>b.bal-a.bal||a.name.localeCompare(b.name,"ar"));
   const main=rows.filter(r=>!r.perm),perm=rows.filter(r=>r.perm),n=main.length;
@@ -204,6 +208,16 @@ function board(){
   if(!full&&D().updated)h+=`<p class="muted">آخر تحديث: ${fmtDate(D().updated)}.</p>`;
   return h;
 }
+function vAdjust(cid){
+  const A=adjOf(cid),ms=memberList(),who=a=>a.to==="all"?"كل الأعضاء":(a.to.length+" عضو");
+  let h=`<div class="card"><h3>نقاط استثنائية</h3><p class="muted">لمناسبة أو مبادرة: تنضاف لكل الأعضاء أو لأعضاء تختارهم، ولخصم اكتب الرقم بالسالب. ما تأثر على عدّ الطلعات المتتالية، وتظهر في تفاصيل العضو.</p>`;
+  if(A.length)h+=`<div class="d-list">${A.map(a=>`<div class="d-item"><div><div class="d-name">${esc(a.title)}</div><div class="muted">${fmtDate(a.date)} · ${who(a)}</div></div><div class="d-row" style="margin-top:0"><b class="${a.pts<0?"minus":"plus"}" style="direction:ltr">${sgn(a.pts)}</b><button type="button" class="btn d-sm d-danger" data-deladj="${a.id}">حذف</button></div></div>`).join("")}</div>`;
+  h+=`<label class="d-lbl" for="d-adj-t">السبب</label><input id="d-adj-t" maxlength="80" placeholder="مثال: مبادرة لجنة الانضباط" value="${esc(adj.title)}">
+    <div class="d-row"><label class="d-inline" for="d-adj-p">النقاط</label><input id="d-adj-p" type="number" step="1" min="-100" max="100" inputmode="numeric" style="width:6em" value="${esc(adj.pts)}">
+    <select id="d-adj-to" aria-label="لمن"><option value="all" ${adj.to==="all"?"selected":""}>لكل الأعضاء</option><option value="some" ${adj.to==="some"?"selected":""}>لأعضاء أختارهم</option></select></div>`;
+  if(adj.to==="some")h+=`<fieldset class="d-choice"><legend>اختر الأعضاء (${adj.sel.size})</legend>${ms.map(m=>`<label class="d-check"><input type="checkbox" data-adjm="${m.id}" ${adj.sel.has(m.id)?"checked":""}> <span class="d-grow">${esc(m.name)}</span></label>`).join("")}</fieldset>`;
+  return h+`<div class="d-row"><button type="button" class="btn p" data-act="adjadd">إضافة النقاط</button></div></div>`;
+}
 function vRank(){
   const cid=viewCycle||meta().current,isCur=cid===meta().current,cycles=meta().cycles;
   if(full&&!memberList().length)return vImport();
@@ -211,6 +225,7 @@ function vRank(){
   if(!full)return h;
   h+=`<div class="card"><div class="card-head"><div><h3>تقرير للقروب</h3><span class="muted">نسخة نصية جاهزة تلصقها بالواتساب</span></div><button type="button" class="btn p" data-act="copy">نسخ الترتيب</button></div><textarea id="d-copybox" hidden readonly></textarea>
     <div class="d-row"><button type="button" class="btn d-sm" data-act="pdf">تصدير PDF</button></div></div>`;
+  if(isCur)h+=vAdjust(cid);
   if(isCur){
     h+=`<div class="card"><h3>نهاية الدورة</h3><p class="muted">زيادة النقاط وتكليف المهام ما تتطبق كل أسبوع. لما تقرر تنهي الدورة (كل كم شهر)، اضغط الزر وتطلع لك النتائج قبل التأكيد. بعدها يبدأ الكل من 100 من جديد.</p>`;
     const{rows}=compute(cid),outs=outingsOf(cid);
@@ -475,6 +490,9 @@ async function onClick(e){
   if(t.dataset.edit){const o=S.outings[t.dataset.edit];draft={id:t.dataset.edit,date:o.date,rec:clone(o.rec||{}),base:canon(o)};saved=null;exp.clear();confirmKey=null;tab="rec";saveDraft();window.scrollTo({top:0,behavior:reduceMotion()?"auto":"smooth"});render();return}
   if(t.dataset.delo){const id=t.dataset.delo,copy=clone(S.outings[id]);confirmKey=null;if(draft&&draft.id===id){draft=null;clearDraft()}
     if(await act(()=>del("outings/"+id)))toast("انحذفت طلعة "+fmtDate(copy.date),async()=>{if(await act(()=>put("outings/"+id,copy),"رجعت الطلعة"))render()});render();return}
+  if(t.dataset.deladj){const M=clone(meta()),prev=clone(meta()),a=(M.adjust||[]).find(x=>x.id===t.dataset.deladj);if(!a)return;
+    M.adjust=M.adjust.filter(x=>x.id!==a.id);
+    if(await act(()=>put("meta/state",M)))toast("انحذفت «"+a.title+"»",async()=>{if(await act(()=>put("meta/state",prev),"رجعت النقاط"))render()});render();return}
   if(t.dataset.delm){const id=t.dataset.delm,copy=clone(S.members[id]);confirmKey=null;
     if(await act(()=>del("members/"+id)))toast("انحذف "+copy.name,async()=>{if(await act(()=>put("members/"+id,copy),"رجع "+copy.name))render()});render();return}
   switch(t.dataset.act){
@@ -516,6 +534,15 @@ async function onClick(e){
       try{localStorage.setItem(GH.r,r);if(k)localStorage.setItem(GH.t,k)}catch(e){toast("ما قدرت أحفظ في هذا الجهاز");break}
       toast("انحفظ إعداد التنبيه في هذا الجهاز");render();break}
     case "ghclear":try{localStorage.removeItem(GH.r);localStorage.removeItem(GH.t)}catch(e){}toast("انمسح إعداد التنبيه من هذا الجهاز");render();break;
+    case "adjadd":{
+      const title=adj.title.replace(/\s+/g," ").trim(),pts=Math.trunc(+adj.pts),cid=meta().current;
+      if(!title){toast("اكتب السبب");$("#d-adj-t")?.focus();break}
+      if(!pts||Math.abs(pts)>100){toast("اكتب عدد النقاط، من −100 إلى 100، وما يكون صفر");$("#d-adj-p")?.focus();break}
+      if(adj.to==="some"&&!adj.sel.size){toast("اختر عضو واحد على الأقل");break}
+      const M=clone(meta());M.adjust=[...(M.adjust||[]),{id:uid("a"),cycle:cid,date:riyadhToday(),title:title.slice(0,80),pts,to:adj.to==="all"?"all":[...adj.sel]}];
+      t.disabled=true;
+      if(await act(()=>put("meta/state",M),`انضافت ${sgn(pts)} ${adj.to==="all"?"لكل الأعضاء":"لـ"+adj.sel.size+" عضو"}`))adj={title:"",pts:"",to:"all",sel:new Set()};
+      render();break}
     case "bcask":{if(!bcText.replace(/\s+/g," ").trim()){toast("اكتب نص الإشعار أول");$("#d-bc")?.focus();break}confirmKey="bc";render();break}
     case "bcgo":{const m=bcText.replace(/\s+/g," ").trim();if(!m){confirmKey=null;render();break}
       t.disabled=true;t.textContent="جاري الإرسال…";const s=await dispatch({mode:"broadcast",message:m});
@@ -542,6 +569,8 @@ function onInput(e){
     const tot=recLines(draft.rec[m]).reduce((a,x)=>a+x.p,0),x=t.closest(".d-roll").querySelector(".d-total");x.textContent=sgn(tot);x.className="d-total "+(tot<0?"minus":tot>0?"plus":"");saveDraft()}
   if(t.id==="d-odate"&&draft){draft.date=t.value;saveDraft()}
   if(t.id==="d-q"){q=t.value;$("#d-board").innerHTML=board()}
+  if(t.id==="d-adj-t")adj.title=t.value;
+  if(t.id==="d-adj-p")adj.pts=t.value;
   if(t.id==="d-bc"){bcText=t.value;const n=$("#d-bc-n");if(n)n.textContent=t.value.length+" من 300"}
   if(t.id==="d-rq"){rq=t.value;const ms=memberList().filter(m=>match(m,rq));$("#d-rolls").innerHTML=ms.length?ms.map(recRow).join(""):`<p class="muted">ما فيه اسم يطابق «${esc(rq)}».</p>`}
 }
@@ -552,6 +581,8 @@ async function onChange(e){
   if(t.id==="d-odate"||t.dataset.f==="enrich"){confirmKey=null;render()}
   if(t.dataset.pick){const S2=sel[t.dataset.pick];t.checked?S2.add(t.dataset.id):S2.delete(t.dataset.id)}
   if(t.id==="d-carry")carryOn=t.checked;
+  if(t.id==="d-adj-to"){adj.to=t.value;render()}
+  if(t.dataset.adjm){t.checked?adj.sel.add(t.dataset.adjm):adj.sel.delete(t.dataset.adjm);const lg=t.closest("fieldset")?.querySelector("legend");if(lg)lg.textContent="اختر الأعضاء ("+adj.sel.size+")"}
   if(t.dataset.rename){const id=t.dataset.rename,n=t.value.trim();
     if(!n){t.value=S.members[id]?.name||"";toast("الاسم ما يكون فاضي");return}
     if(n!==S.members[id]?.name&&await act(()=>put("members/"+id,{...S.members[id],name:n.slice(0,60)}))){renamed=id;render();setTimeout(()=>{if(renamed===id){renamed=null;render()}},2500)}}
