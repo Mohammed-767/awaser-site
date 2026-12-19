@@ -251,6 +251,9 @@ body.d-bar-on .d-toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 <label>تنبيهات المشرف على هذا الجهاز</label>
 <div class="row" style="margin-top:0"><button class="btn" id="a-push">تفعيل التنبيهات</button></div>
 <div class="sub" id="push-st" style="margin-top:6px"></div>
+<label for="a-dn">اسم هذا الجهاز</label>
+<div class="row" style="margin-top:0"><input id="a-dn" maxlength="40" placeholder="مثال: آيفون محمد"><button class="btn p" id="a-dn-s" style="width:90px">حفظ</button></div>
+<div class="sub" id="a-devs" style="margin-top:6px"></div>
 <label>تجربة التنبيهات (عبر GitHub)</label>
 <div class="row" style="margin-top:0"><button class="btn" id="a-t1">تجربة تنبيه المشرف</button><button class="btn" id="a-t2">تجربة تنبيه الأعضاء</button></div>
 <label for="a-msg">إشعار لكل الأعضاء</label><textarea id="a-msg" rows="3" maxlength="300" placeholder="اكتب نص الإشعار هنا…" style="resize:vertical;min-height:72px"></textarea>
@@ -300,7 +303,8 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&RAW){norm
 try{var cc=localStorage.getItem("talatna_cache");if(cc){RAW=Object.assign(def(),JSON.parse(cc));norm()}}catch(e){}
 onSnapshot(ref,s=>{RAW=Object.assign(def(),s.exists()?s.data():{});norm();try{localStorage.setItem("talatna_cache",JSON.stringify(RAW))}catch(e){}render()},()=>{$("ttl").textContent="تعذر تحميل البيانات"});
 onAuthStateChanged(au,async u=>{user=u;P={};
- if(u){try{const s=await getDoc(pref);if(s.exists())P=s.data().m||{}}catch(e){}}else admin=false;render()});
+ if(u){try{const s=await getDoc(pref);if(s.exists())P=s.data().m||{}}catch(e){}}else admin=false;render();
+ if(u)loadDevs()});
 async function save(){try{await setDoc(ref,{title:NAME,date:S.date,time:S.time,members:S.members,hd:S.hd,gd:S.gd})}catch(e){alert("تعذر الحفظ ("+(e&&e.code?e.code:"unknown")+")")}}
 async function savePh(){try{await setDoc(pref,{m:P})}catch(e){alert("تعذر حفظ الرقم")}}
 
@@ -484,9 +488,31 @@ $("a-push").onclick=async function(){var st=$("push-st");
   var reg=await navigator.serviceWorker.register("firebase-messaging-sw.js");
   var tok=await getToken(getMessaging(app),{vapidKey:VAPID,serviceWorkerRegistration:reg});
   if(!tok){st.textContent="تعذر الحصول على رمز التنبيه.";return}
-  await setDoc(doc(db,"private","push"),{tokens:arrayUnion(tok)},{merge:true});
-  st.textContent="تم تفعيل التنبيهات على هذا الجهاز."
+  var nm=$("a-dn").value.trim(),upd={tokens:arrayUnion(tok)};if(nm)upd.names={[tok]:nm};
+  await setDoc(doc(db,"private","push"),upd,{merge:true});MYTOK=tok;
+  st.textContent="تم تفعيل التنبيهات على هذا الجهاز."+(nm?"":" اكتب اسمًا له في الخانة أدناه.");loadDevs()
  }catch(e){st.textContent="تعذر التفعيل ("+(e&&e.code?e.code:"unknown")+")"}};
+// أسماء أجهزة المشرف: private/push.names = {رمز الجهاز: اسمه}. الجهاز وحده يعرف رمزه، فيُسمّى من نفسه.
+let MYTOK="";
+async function myToken(){if(MYTOK)return MYTOK;
+ if(!(await isSupported())||typeof Notification==="undefined"||Notification.permission!=="granted")return"";
+ var reg=await navigator.serviceWorker.register("firebase-messaging-sw.js");
+ MYTOK=await getToken(getMessaging(app),{vapidKey:VAPID,serviceWorkerRegistration:reg})||"";return MYTOK}
+async function loadDevs(){var el=$("a-devs");if(!user){el.textContent="";return}
+ try{var s=await getDoc(doc(db,"private","push")),d=s.exists()?s.data():{},T=d.tokens||[],N=d.names||{},me="";
+  try{me=await myToken()}catch(e){}
+  if(me&&N[me]&&!$("a-dn").value)$("a-dn").value=N[me];
+  if(!T.length){el.textContent="لا يوجد جهاز مشرف مسجّل للتنبيهات.";return}
+  el.innerHTML="أجهزة المشرف المسجّلة ("+T.length+"): "+T.map(function(t){return"<b>"+esc(N[t]||"بدون اسم")+"</b>"+(t===me?" (هذا الجهاز)":"")}).join("، ")
+   +(me&&T.indexOf(me)<0?"<br>هذا الجهاز غير مسجّل. اضغط «تفعيل التنبيهات».":"")}
+ catch(e){el.textContent=""}}
+$("a-dn-s").onclick=async function(){var st=$("push-st"),nm=$("a-dn").value.trim();
+ if(!nm){st.textContent="اكتب اسمًا للجهاز أولًا.";$("a-dn").focus();return}
+ try{var tok=await myToken();
+  if(!tok){st.textContent="فعّل التنبيهات على هذا الجهاز أولًا من زر «تفعيل التنبيهات».";return}
+  await setDoc(doc(db,"private","push"),{tokens:arrayUnion(tok),names:{[tok]:nm}},{merge:true});
+  st.textContent="تم حفظ اسم الجهاز: "+nm;loadDevs()}
+ catch(e){st.textContent="تعذر الحفظ ("+(e&&e.code?e.code:"unknown")+")"}};
 $("a-d").onchange=function(){if(this.value){S.date=this.value;save()}};
 $("a-h").onchange=function(){if(this.value){S.time=this.value;save()}};
 $("a-add").onclick=function(){var v=$("a-n").value.trim();if(v){S.members.push(v);$("a-n").value="";save()}};
