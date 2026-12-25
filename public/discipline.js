@@ -11,7 +11,7 @@ import{getAuth,onAuthStateChanged,signInWithEmailAndPassword}from"https://www.gs
 /* Local test copy only: data stays in this browser. */
 const TEST=!!window.AWASER_TEST;
 
-const P={absent:25,excused:15,maghrib:5,isha:10,left:15,hosp:5,idaa:5,streak:10,clean:10,carry:15};
+const P={absent:25,excused:15,maghrib:5,isha:10,left:15,hosp:5,idaa:5,streak:10,clean:10,carry:15,er:5};
 const app=getApp(),db=getFirestore(app),au=getAuth(app);
 const PUB=doc(db,"discipline","public");
 
@@ -40,6 +40,12 @@ function outingsOf(cid){return Object.entries(D().outings||{}).filter(([,o])=>o.
 function recLines(r){
   if(!r)return[];
   if("n" in r){const L=[];if(r.n)L.push({t:"",p:r.n});if(r.p)L.push({t:"",p:r.p});return L}  /* public summary */
+  return[...attLines(r),...erLines(r)];
+}
+/* Weekly enrichment programme: "miss" = quota not met without an excuse, "extra" = more than double the quota.
+   It is independent of attendance, so it applies to absent members too. */
+function erLines(r){return r.er==="miss"?[{t:"عدم إتمام نصاب البرنامج الإثرائي",p:-P.er}]:r.er==="extra"?[{t:"تجاوز 40 صفحة أو 120 دقيقة في الإثرائي",p:P.er}]:[]}
+function attLines(r){
   if(r.st==="absent")return[{t:"غياب بدون عذر",p:-P.absent}];
   if(r.st==="excused")return[{t:"غياب بعذر",p:-P.excused}];
   if(r.st==="perm")return[{t:"غائب بعذر دائم",p:0}];
@@ -63,11 +69,11 @@ function compute(cid){
       const r=o.rec&&o.rec[m.id];
       if(!r){streak=good=0;continue}
       /* A force-majeure excuse counts as if this outing did not happen for the member:
-         no deduction, and neither the violation streak nor the clean streak moves. */
-      if(r.st==="force"||r.st==="f"){hist.push({date:o.date,L:[{t:"عذر قاهر",p:0}]});continue}
+         no attendance deduction, and neither streak moves. Enrichment points still count. */
+      if(r.st==="force"||r.st==="f"){const L=[{t:"عذر قاهر",p:0},...recLines(r).filter(x=>x.p)];L.forEach(x=>sum+=x.p);hist.push({date:o.date,L});continue}
       last=r.st;
       const L=recLines(r);
-      if(L.some(x=>x.p<0)){streak++;if(streak===3){L.push({t:"تكرار المخالفات 3 أسابيع متتالية",p:-P.streak});streak=0}}else streak=0;
+      if(r.st!=="perm"&&L.some(x=>x.p<0)){streak++;if(streak===3){L.push({t:"تكرار المخالفات 3 أسابيع متتالية",p:-P.streak});streak=0}}else streak=0;
       /* Clean = attended with no deduction ("x" is the public form of a non-excused record). */
       if((r.st==="present"||r.st==="x")&&!L.some(x=>x.p<0)){good++;if(good===3){L.push({t:"3 طلعات متتالية بدون مخالفة",p:P.clean});good=0}}else good=0;
       L.forEach(x=>sum+=x.p);
@@ -300,12 +306,13 @@ function recRow(m){
     h+=`<div class="d-seg" role="group" aria-label="تأخر ${esc(m.name)}">${[["none","في الوقت"],["maghrib",LATE.maghrib],["isha",LATE.isha]].map(([v,l])=>`<button type="button" data-f="late" data-v="${v}" aria-pressed="${(r.late||"none")===v}" class="${v!=="none"?"neg":""}">${l}</button>`).join("")}</div>`;
     if(isOpen){
       h+=`<div class="d-row"><button type="button" class="d-toggle-chip" data-f="left" aria-pressed="${!!r.left}">انقطع −15</button><button type="button" class="d-toggle-chip" data-f="hosp" aria-pressed="${!!r.hosp}">تأخر بالضيافة −5</button><button type="button" class="d-toggle-chip positive" data-f="idaa" aria-pressed="${!!r.idaa}">قدّم «إضاءة» +5</button></div>
-      <div class="d-row d-spread"><label class="d-enrich" for="en-${m.id}">خصم البرنامج الإثرائي (نقاط)<input type="number" min="0" max="25" step="1" inputmode="numeric" id="en-${m.id}" data-f="enrich" value="${r.enrich||""}" placeholder="0"></label><button type="button" class="btn d-sm" data-x="${m.id}" aria-expanded="true">تم</button></div>`;
+      <div class="d-row d-spread">${+r.enrich?`<label class="d-enrich" for="en-${m.id}">خصم البرنامج الإثرائي (نقاط)<input type="number" min="0" max="25" step="1" inputmode="numeric" id="en-${m.id}" data-f="enrich" value="${r.enrich||""}" placeholder="0"></label>`:"<span></span>"}<button type="button" class="btn d-sm" data-x="${m.id}" aria-expanded="true">تم</button></div>`;
     }else{
       const ex2=ex.filter(([,t])=>t!==LATE.maghrib&&t!==LATE.isha);
       h+=`<div class="d-row">${ex2.map(([k,t])=>`<span class="chip ${k}">${t}</span>`).join("")}<button type="button" class="btn d-sm d-ghost" data-x="${m.id}" aria-expanded="false">${ex2.length?"تعديل":"+ انقطاع، ضيافة، إضاءة…"}</button></div>`;
     }
   }
+  h+=`<div class="d-seg" role="group" aria-label="البرنامج الإثرائي: ${esc(m.name)}">${[["","أتم الإثرائي"],["miss","ما أتم −5"],["extra","تجاوز +5"]].map(([v,l])=>`<button type="button" data-f="er" data-v="${v}" aria-pressed="${(r.er||"")===v}" class="${v==="miss"?"neg":""}">${l}</button>`).join("")}</div>`;
   return h+"</div>";
 }
 function vRec(){
@@ -329,7 +336,7 @@ function vRec(){
   if(conflict)h+=remote?`<div class="d-banner" role="status">هذي الطلعة انعدلت من جهاز ثاني وأنت تعدّل. <button type="button" class="d-linkish" data-act="takeremote">اعرض النسخة الجديدة</button>، أو احفظ نسختك فوقها.</div>`:`<div class="d-banner" role="status">هذي الطلعة انحذفت من جهاز ثاني. لو حفظت، ترجع بنسختك.</div>`;
   if(dup)h+=`<div class="d-banner" role="status">فيه طلعة مسجّلة بنفس التاريخ (${fmtDate(dup.date)}). <button type="button" class="d-linkish" data-edit="${dup.id}">افتحها للتعديل</button> بدل ما تنخصم النقاط مرتين.</div>`;
   const shown=ms.filter(m=>match(m,rq)),nPres=ms.filter(m=>draft.rec[m.id].st==="present").length;
-  h+=`<p class="muted">الكل «غائب بدون عذر» افتراضياً. اختر «حاضر» للي جا، وبعدها حدد التأخر. الانقطاع والضيافة والإضاءة تحت «+». العذر الدائم يبقى تلقائياً في الطلعات الجاية.</p>
+  h+=`<p class="muted">الكل «غائب بدون عذر» افتراضياً. اختر «حاضر» للي جا، وبعدها حدد التأخر. الانقطاع والضيافة والإضاءة تحت «+». الإثرائي للكل حتى الغايب، والافتراضي «أتم». العذر الدائم يبقى تلقائياً في الطلعات الجاية.</p>
   <div class="d-row"><input type="search" id="d-rq" class="d-grow" placeholder="دوّر اسم" aria-label="دوّر اسم عضو في الكشف"><span class="muted">${nPres} حاضر من ${ms.length}</span></div>
   <div id="d-rolls">${shown.length?shown.map(recRow).join(""):`<p class="muted">ما فيه اسم يطابق «${esc(rq)}».</p>`}</div></div>`;
   const outs=outingsOf(cur).reverse();
@@ -345,7 +352,7 @@ function vRec(){
     h+="</div>"}
   h+="</div>";
   const vals=ms.map(m=>draft.rec[m.id]);
-  const nAbs=vals.filter(r=>r.st==="absent"||r.st==="excused").length,nViol=vals.filter(r=>r.st==="present"&&extras(r).some(x=>x[0]==="bad")).length;
+  const nAbs=vals.filter(r=>r.st==="absent"||r.st==="excused").length,nViol=vals.filter(r=>r.st==="present"&&(r.er==="miss"||extras(r).some(x=>x[0]==="bad"))).length;
   const ded=vals.reduce((a,r)=>a+recLines(r).filter(x=>x.p<0).reduce((s,x)=>s+x.p,0),0);
   const label=conflict?(remote?"احفظ نسختي فوقها":"احفظها من جديد"):draft.id?"حفظ التعديل":dup?(confirmKey==="dup"?"تأكيد: احفظها كطلعة ثانية":"حفظ كطلعة ثانية"):"حفظ الطلعة";
   h+=`<div class="d-savebar"><div class="d-savebar-in"><div class="muted"><b>${nAbs}</b> غياب · <b>${nViol}</b> مخالفة · خصم <b>${Math.abs(ded)}</b></div><div class="d-row">${draft.id?'<button type="button" class="btn d-sm" data-act="newdraft">إلغاء التعديل</button>':""}<button type="button" class="btn p" data-act="save">${label}</button></div></div></div>`;
@@ -381,7 +388,7 @@ function vMem(){
   return h;
 }
 function vRules(){
-  const R=[["الغياب عن الطلعة دون عذر",-25],["الغياب عن الطلعة بعذر عادي",-15],["الغياب بعذر قاهر، مثل السفر أو الدوام أو الاختبار",0],["غائب بعذر دائم",0],["التأخر عن الحضور بعد صلاة المغرب",-5],["التأخر عن الحضور بعد العشاء",-10],["الانقطاع عن الطلعة بعد الحضور",-15],["التأخر في الضيافة",-5],["التقصير في متطلبات البرنامج الإثرائي","يُحدد"],["تقديم برنامج «إضاءة»",5],["حضور 3 طلعات متتالية بدون مخالفة",10]];
+  const R=[["الغياب عن الطلعة دون عذر",-25],["الغياب عن الطلعة بعذر عادي",-15],["الغياب بعذر قاهر، مثل السفر أو الدوام أو الاختبار",0],["غائب بعذر دائم",0],["التأخر عن الحضور بعد صلاة المغرب",-5],["التأخر عن الحضور بعد العشاء",-10],["الانقطاع عن الطلعة بعد الحضور",-15],["التأخر في الضيافة",-5],["عدم إتمام نصاب البرنامج الإثرائي بلا عذر",-5],["تجاوز 40 صفحة أو 120 دقيقة في البرنامج الإثرائي",5],["تقديم برنامج «إضاءة»",5],["حضور 3 طلعات متتالية بدون مخالفة",10]];
   return`<div class="card"><h3>بنود الخصم والإضافة</h3><dl class="rules">${R.map(([t,p])=>`<dt>${t}</dt><dd class="${typeof p==="number"?(p<0?"minus":p>0?"plus":""):""}">${typeof p==="number"?sgn(p):p}</dd>`).join("")}</dl></div>
   <div class="card"><h3>أنواع الغياب</h3><dl class="d-kinds">
   <dt>بدون عذر <span class="minus">−25</span></dt><dd>غياب ما سبقه عذر. يُحسب مخالفة.</dd>
@@ -390,6 +397,13 @@ function vRules(){
   <dt>عذر دائم <span>0</span></dt><dd>للعضو اللي عنده عذر قاهر يتكرر كل أسبوع ويمنعه من الحضور، مثل السفر أو الدوام أو الاختبار. ما عليه خصم، وله ترتيب منفصل.</dd>
   </dl>
   <p class="muted" style="margin:10px 0 0">نوع العذر يحدده مسؤول الانضباط وقت تسجيل الطلعة.</p></div>
+  <div class="card"><h3>البرنامج الإثرائي</h3><p class="muted" style="margin:4px 0 10px">نصاب أسبوعي بمسارات مرنة: اختر مسار واحد أو اجمع بينها.</p><dl class="d-kinds">
+  <dt>مسار القراءة</dt><dd>20 صفحة أسبوعيًا كحد أدنى، في أي كتاب نافع يختاره العضو.</dd>
+  <dt>مسار المحتوى السمعي</dt><dd>60 دقيقة أسبوعيًا كحد أدنى، من محاضرات أو كتب صوتية أو بودكاست علمي محدد.</dd>
+  <dt>المسار المهني</dt><dd>خيار إضافي لإتمام النصاب: دورة تدريبية أو ورشة عمل في مجال الدراسة أو العمل، حضورية أو عن بُعد، لا تقل عن ساعة.</dd>
+  <dt>عدم إتمام النصاب بلا عذر <span class="minus">−5</span></dt><dd>يُحسب كل أسبوع على حدة.</dd>
+  <dt>تجاوز 40 صفحة أو 120 دقيقة سماع <span class="plus">+5</span></dt><dd>نقاط إضافية لمن يزيد عن ضعف النصاب.</dd>
+  </dl><p class="muted" style="margin:10px 0 0">يبدأ الأسبوع فجر الأحد، وآخر موعد لإتمام النصاب فجر الأحد اللي بعده.</p></div>
   <div class="card"><h3>ضوابط التطبيق</h3><ol class="terms">
   <li>تُحتسب نهاية الطلعة اعتبارًا من وقت تقديم وجبة العشاء.</li>
   <li>تكرار المخالفات ثلاثة أسابيع متتالية (نفس المخالفة أو مختلفة) يضيف خصم 10 نقاط. <span class="muted">الموقع يحسبها تلقائياً: كل 3 طلعات متتالية فيها مخالفة للعضو = −10، ثم يبدأ العدّ من جديد.</span></li>
@@ -483,7 +497,7 @@ async function onClick(e){
   if(t.dataset.open){open=open===t.dataset.open?null:t.dataset.open;render();return}
   const recEl=t.closest(".d-roll");
   if(recEl&&t.dataset.f){const id=recEl.dataset.m,r=draft.rec[id],f=t.dataset.f;
-    if(f==="st"||f==="late")r[f]=t.dataset.v;else r[f]=!r[f];
+    if(f==="st"||f==="late"||f==="er")r[f]=t.dataset.v;else r[f]=!r[f];
     if(r.st!=="present"){r.late="none";r.left=r.hosp=r.idaa=false;r.enrich=0;exp.delete(id)}
     saveDraft();render();return}
   if(t.dataset.x){const id=t.dataset.x;exp.has(id)?exp.delete(id):exp.add(id);render();el.querySelector(`.d-roll[data-m="${id}"] [data-x]`)?.focus();return}
@@ -502,7 +516,7 @@ async function onClick(e){
       const date=$("#d-odate").value||riyadhToday(),rec={};
       const dup=!draft.id&&outingsOf(meta().current).find(o=>o.date===date);
       if(dup&&confirmKey!=="dup"){confirmKey="dup";render();break}
-      memberList().forEach(m=>{const r=draft.rec[m.id];rec[m.id]={st:r.st,late:r.late||"none",left:!!r.left,hosp:!!r.hosp,idaa:!!r.idaa,enrich:Math.abs(+r.enrich||0)}});
+      memberList().forEach(m=>{const r=draft.rec[m.id];rec[m.id]={st:r.st,late:r.late||"none",left:!!r.left,hosp:!!r.hosp,idaa:!!r.idaa,enrich:Math.abs(+r.enrich||0),er:r.er||""}});
       const id=draft.id||uid("o"),cyc=draft.id?(S.outings[draft.id]?.cycle||meta().current):meta().current,wasEdit=!!draft.id;
       t.disabled=true;t.textContent="جاري الحفظ…";
       const ops=[["put","outings/"+id,{date,cycle:cyc,rec}]];if(!S.meta)ops.unshift(["put","meta/state",clone(meta())]);
